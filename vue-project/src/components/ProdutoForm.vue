@@ -1,14 +1,43 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import type { Produto } from '@/types/produto'
+import { ref, watch } from 'vue'
+import type { DadosProduto, Produto } from '@/types/produto'
 
-// O formulário não guarda a lista: ele só emite o novo produto (sem id) para o pai
-const emit = defineEmits<{ adicionar: [produto: Omit<Produto, 'id'>] }>()
+// Se receber um produto, o formulário entra em modo de edição
+const props = defineProps<{ produto?: Produto | null }>()
+
+// O formulário não fala com o Firestore: ele só avisa o pai com os dados preenchidos
+const emit = defineEmits<{
+  salvar: [dados: DadosProduto]
+  cancelar: []
+}>()
 
 const nome = ref('')
 const preco = ref<number | null>(null)
 const quantidade = ref(1)
 const erro = ref('')
+
+function limpar() {
+  nome.value = ''
+  preco.value = null
+  quantidade.value = 1
+  erro.value = ''
+}
+
+// Quando o pai escolhe um produto para editar, preenche os campos com ele
+watch(
+  () => props.produto,
+  (produto) => {
+    if (produto) {
+      nome.value = produto.nome
+      preco.value = produto.preco
+      quantidade.value = produto.quantidade
+      erro.value = ''
+    } else {
+      limpar()
+    }
+  },
+  { immediate: true },
+)
 
 function enviar() {
   if (!nome.value.trim() || preco.value === null || preco.value <= 0 || quantidade.value < 1) {
@@ -16,17 +45,18 @@ function enviar() {
     return
   }
 
-  emit('adicionar', {
+  emit('salvar', {
     nome: nome.value.trim(),
     preco: preco.value,
     quantidade: quantidade.value,
   })
 
-  // limpa o formulário
-  nome.value = ''
-  preco.value = null
-  quantidade.value = 1
-  erro.value = ''
+  limpar()
+}
+
+function cancelar() {
+  limpar()
+  emit('cancelar')
 }
 </script>
 
@@ -35,7 +65,8 @@ function enviar() {
     <input v-model="nome" type="text" placeholder="Nome do produto" />
     <input v-model.number="preco" type="number" min="0" step="0.01" placeholder="Preço" />
     <input v-model.number="quantidade" type="number" min="1" placeholder="Qtd." />
-    <button type="submit">Adicionar</button>
+    <button type="submit">{{ produto ? 'Salvar alterações' : 'Adicionar' }}</button>
+    <button v-if="produto" type="button" @click="cancelar">Cancelar</button>
   </form>
   <p v-if="erro" class="erro">{{ erro }}</p>
 </template>

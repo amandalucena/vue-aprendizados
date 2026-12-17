@@ -1,36 +1,104 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import type { Unsubscribe } from 'firebase/firestore'
 import { useAuthStore } from '@/stores/auth'
 import ProdutoForm from '@/components/ProdutoForm.vue'
 import ProdutoItem from '@/components/ProdutoItem.vue'
-import { formatarMoeda, type Produto } from '@/types/produto'
-
-// Dados fixos iniciais
-const produtos = ref<Produto[]>([
-  { id: 1, nome: 'Teclado', preco: 150, quantidade: 2 },
-  { id: 2, nome: 'Mouse', preco: 80, quantidade: 3 },
-  { id: 3, nome: 'Monitor', preco: 900, quantidade: 1 },
-])
-
-let proximoId = 4
+import { formatarMoeda, type DadosProduto, type Produto } from '@/types/produto'
+import {
+  atualizarProduto,
+  criarProduto,
+  excluirProduto,
+  ouvirProdutos,
+} from '@/services/produtos'
 
 const authStore = useAuthStore()
 const router = useRouter()
 
+const produtos = ref<Produto[]>([])
+const carregando = ref(true)
+const erro = ref('')
+const produtoEditando = ref<Produto | null>(null)
+
+// A rota /produtos é protegida, então aqui sempre há usuário logado
+const uid = computed(() => authStore.usuario?.uid ?? '')
+
+// READ em tempo real: começa a escutar quando a página abre...
+let pararDeOuvir: Unsubscribe | null = null
+
+function pararListener() {
+  pararDeOuvir?.()
+  pararDeOuvir = null
+}
+
+onMounted(() => {
+  pararDeOuvir = ouvirProdutos(
+    uid.value,
+    (lista) => {
+      produtos.value = lista
+      carregando.value = false
+    },
+    (e) => {
+      // ao sair da conta o Firestore recusa a leitura; isso não é um erro de verdade
+      if (!authStore.logado) return
+      console.error(e)
+      erro.value = 'Não foi possível carregar os produtos.'
+      carregando.value = false
+    },
+  )
+})
+
+// ...e para quando a página fecha ou quando o usuário sai da conta
+onUnmounted(pararListener)
+watch(
+  () => authStore.logado,
+  (logado) => {
+    if (!logado) pararListener()
+  },
+)
+
+// CREATE e UPDATE: o mesmo formulário serve para os dois
+async function salvarProduto(dados: DadosProduto) {
+  erro.value = ''
+  const editando = produtoEditando.value
+  produtoEditando.value = null
+  try {
+    if (editando) {
+      await atualizarProduto(uid.value, editando.id, dados)
+    } else {
+      await criarProduto(uid.value, dados)
+    }
+    // não precisa atualizar a lista à mão: o onSnapshot já recebe a mudança
+  } catch (e) {
+    console.error(e)
+    erro.value = 'Não foi possível salvar o produto.'
+  }
+}
+
+function editarProduto(produto: Produto) {
+  produtoEditando.value = produto
+}
+
+// DELETE
+async function removerProduto(id: string) {
+  if (!confirm('Remover este produto?')) return
+  erro.value = ''
+  if (produtoEditando.value?.id === id) produtoEditando.value = null
+  try {
+    await excluirProduto(uid.value, id)
+  } catch (e) {
+    console.error(e)
+    erro.value = 'Não foi possível remover o produto.'
+  }
+}
+
 // Usuário logado não pode abrir /login (o guard redireciona de volta),
 // então para voltar ao login é preciso sair da conta primeiro
 async function voltarAoLogin() {
+  pararListener()
   await authStore.logout()
   router.push({ name: 'login' })
-}
-
-function adicionarProduto(novo: Omit<Produto, 'id'>) {
-  produtos.value.push({ id: proximoId++, ...novo })
-}
-
-function removerProduto(id: number) {
-  produtos.value = produtos.value.filter((p) => p.id !== id)
 }
 
 // Computeds: recalculados automaticamente quando a lista muda
@@ -45,9 +113,16 @@ const valorTotal = computed(() =>
   <main class="produtos">
     <h1>Lista de produtos</h1>
 
-    <ProdutoForm @adicionar="adicionarProduto" />
+    <ProdutoForm
+      :produto="produtoEditando"
+      @salvar="salvarProduto"
+      @cancelar="produtoEditando = null"
+    />
 
-    <p v-if="produtos.length === 0">Nenhum produto na lista.</p>
+    <p v-if="erro" class="erro">{{ erro }}</p>
+
+    <p v-if="carregando">Carregando...</p>
+    <p v-else-if="produtos.length === 0">Nenhum produto na lista.</p>
 
     <table v-else>
       <thead>
@@ -64,6 +139,8 @@ const valorTotal = computed(() =>
           v-for="produto in produtos"
           :key="produto.id"
           :produto="produto"
+          :editando="produtoEditando?.id === produto.id"
+          @editar="editarProduto"
           @remover="removerProduto"
         />
       </tbody>
@@ -94,6 +171,10 @@ th {
   text-align: left;
   padding: 0.4rem;
   border-bottom: 1px solid var(--color-border);
+}
+
+.erro {
+  color: #d33;
 }
 
 .resumo {
