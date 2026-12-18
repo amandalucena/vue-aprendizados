@@ -131,6 +131,7 @@ const valorTotal = computed(() =>
           <th>Preço</th>
           <th>Qtd.</th>
           <th>Subtotal</th>
+          <th>Criado em</th>
           <th></th>
         </tr>
       </thead>

@@ -17,6 +17,9 @@ const emit = defineEmits<{
     <td>{{ formatarMoeda(produto.preco) }}</td>
     <td>{{ produto.quantidade }}</td>
     <td>{{ formatarMoeda(produto.preco * produto.quantidade) }}</td>
+    <td class="data">
+      {{ produto.criadoEm ? produto.criadoEm.toLocaleString('pt-BR') : '—' }}
+    </td>
     <td class="acoes">
       <button @click="emit('editar', produto)">Editar</button>
       <button class="remover" @click="emit('remover', produto.id)">Remover</button>
@@ -29,6 +32,11 @@ td {
   text-align: left;
   padding: 0.4rem;
   border-bottom: 1px solid var(--color-border);
+}
+
+.data {
+  font-size: 0.85em;
+  opacity: 0.8;
 }
 
 .editando td {

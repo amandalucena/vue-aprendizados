@@ -3,10 +3,11 @@ export interface Produto {
   nome: string
   preco: number
   quantidade: number
+  criadoEm: Date | null // data do servidor; null logo após criar, até o Firestore confirmar
 }
 
-// Dados que o usuário preenche no formulário (o id quem gera é o Firestore)
-export type DadosProduto = Omit<Produto, 'id'>
+// Dados que o usuário preenche no formulário (id e data quem gera é o servidor)
+export type DadosProduto = Pick<Produto, 'nome' | 'preco' | 'quantidade'>
 
 export function formatarMoeda(valor: number) {
   return valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })

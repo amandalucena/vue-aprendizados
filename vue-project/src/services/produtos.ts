@@ -6,10 +6,9 @@ import {
   deleteDoc,
   doc,
   onSnapshot,
-  orderBy,
-  query,
   serverTimestamp,
   updateDoc,
+  type Timestamp,
   type FirestoreError,
   type Unsubscribe,
 } from 'firebase/firestore'
@@ -28,32 +27,37 @@ export function ouvirProdutos(
   aoMudar: (produtos: Produto[]) => void,
   aoFalhar: (erro: FirestoreError) => void,
 ): Unsubscribe {
-  const consulta = query(colecaoDoUsuario(uid), orderBy('criadoEm'))
-
   return onSnapshot(
-    consulta,
+    colecaoDoUsuario(uid),
     (snapshot) => {
-      const produtos = snapshot.docs.map((documento) => {
+      const produtos: Produto[] = snapshot.docs.map((documento) => {
         const dados = documento.data()
+        const criadoEm = dados.criadoEm as Timestamp | undefined
         return {
           id: documento.id,
           nome: dados.nome,
           preco: dados.preco,
           quantidade: dados.quantidade,
-        } as Produto
+          criadoEm: criadoEm ? criadoEm.toDate() : null,
+        }
       })
+      // Ordena por data de criação. Produtos ainda sem data (acabaram de ser
+      // criados e o servidor ainda não respondeu) ficam no fim da lista.
+      produtos.sort(
+        (a, b) =>
+          (a.criadoEm?.getTime() ?? Infinity) - (b.criadoEm?.getTime() ?? Infinity),
+      )
       aoMudar(produtos)
     },
     aoFalhar,
   )
 }
 
-// CREATE: o Firestore gera o id do documento
+// CREATE: o Firestore gera o id do documento.
+// serverTimestamp() pede para o servidor do Firestore preencher a data (não usa o relógio do PC).
+// Se a data faltar, a Cloud Function registrarCriacaoProduto preenche (veja functions/index.js).
 export async function criarProduto(uid: string, dados: DadosProduto) {
-  await addDoc(colecaoDoUsuario(uid), {
-    ...dados,
-    criadoEm: serverTimestamp(),
-  })
+  await addDoc(colecaoDoUsuario(uid), { ...dados, criadoEm: serverTimestamp() })
 }
 
 // UPDATE: altera só os campos enviados
